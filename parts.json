@@ -1,0 +1,47 @@
+{
+ "version": "1.0.a4bc1c35-b31717",
+ "files": [
+  {
+   "name": "loader",
+   "type": "text/javascript",
+   "size": 20263,
+   "packed": 7433,
+   "parts": [
+    "game/loader-57ab32d73ed6.bin"
+   ]
+  },
+  {
+   "name": "framework",
+   "type": "text/javascript",
+   "size": 363028,
+   "packed": 85130,
+   "parts": [
+    "game/framework-6f5819cf41a0.bin"
+   ]
+  },
+  {
+   "name": "code",
+   "type": "application/wasm",
+   "size": 50692945,
+   "packed": 14508376,
+   "parts": [
+    "game/code-dce01e7d424b.bin"
+   ]
+  },
+  {
+   "name": "data",
+   "type": "application/octet-stream",
+   "size": 324289972,
+   "packed": 161854156,
+   "parts": [
+    "game/data-c823949aee7c.bin",
+    "game/data-7551b82bc420.bin",
+    "game/data-cd50a18779c1.bin",
+    "game/data-39641e307777.bin",
+    "game/data-93b57ae1d5cf.bin",
+    "game/data-8f29ad8b80e7.bin",
+    "game/data-dbce58d94c1e.bin"
+   ]
+  }
+ ]
+}

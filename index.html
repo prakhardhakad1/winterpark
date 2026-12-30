@@ -1,0 +1,134 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, height=device-height, initial-scale=1, user-scalable=no">
+<title>Winterpark</title>
+<meta name="description" content="A winter evening in a snowy amusement park, alone or with friends.">
+<!-- Winterpark belongs to the people who made it. For playing, not for copying: READ_ME_FIRST_whose_game_this_is.txt -->
+<link rel="icon" href="icon.png">
+<style>
+  html, body { margin: 0; height: 100%; background: #10182f; color: #fff; font: 16px/1.5 "Segoe UI", system-ui, sans-serif; overflow: hidden; }
+  #stage { position: fixed; inset: 0; }
+  canvas { width: 100%; height: 100%; display: block; outline: none; background: #10182f; }
+  #cover { position: fixed; inset: 0; background: linear-gradient(90deg, rgba(12,18,40,.88) 0, rgba(12,18,40,.55) 46%, rgba(12,18,40,.1) 80%), url(cover.jpg) center / cover #10182f; display: flex; align-items: center; transition: opacity .8s; }
+  #cover > div { width: min(520px, 84vw); margin-left: 8vw; }
+  h1 { font-weight: 300; font-size: clamp(44px, 8vw, 84px); line-height: 1; margin: 6px 0 14px; }
+  .kicker { letter-spacing: .16em; font-size: 13px; color: #f0c98a; }
+  p { margin: 0 0 14px; color: #d5ddf2; }
+  small { color: #a9b6d8; display: block; margin-top: 18px; }
+  button { font: 600 18px "Segoe UI", system-ui, sans-serif; color: #fff; background: #de5c48; border: 0; border-radius: 10px; padding: 14px 34px; cursor: pointer; }
+  button:hover, button:focus-visible { background: #ee6d58; }
+  #bar { height: 8px; border-radius: 4px; background: rgba(255,255,255,.18); overflow: hidden; display: none; margin: 10px 0; }
+  #bar i { display: block; height: 100%; width: 0; background: #de5c48; }
+  #says { min-height: 1.5em; }
+  #winter-ask { position: fixed; z-index: 5; left: 50%; top: 50%; transform: translate(-50%, -50%); width: min(480px, 88vw); box-sizing: border-box; background: #1a2548; border-radius: 16px; padding: 26px 30px; box-shadow: 0 20px 80px rgba(0,0,0,.6); }
+  #winter-ask h2 { margin: 0 0 8px; font-weight: 400; } #winter-ask input { width: 100%; box-sizing: border-box; font-size: 17px; padding: 12px; border-radius: 8px; border: 1px solid #56689f; background: #101938; color: #fff; margin: 4px 0 16px; }
+  #winter-ask div { display: flex; gap: 12px; } #winter-ask button[type=button] { background: #33437a; }
+  #winter-hint { position: fixed; z-index: 4; left: 50%; bottom: 14vh; transform: translateX(-50%); background: rgba(12,18,40,.82); padding: 10px 22px; border-radius: 22px; pointer-events: none; }
+</style>
+</head>
+<body>
+<div id="stage"><canvas id="unity-canvas" tabindex="-1"></canvas></div>
+<div id="cover"><div>
+  <div class="kicker">AN EVENING IN THE SNOW</div>
+  <h1>Winterpark</h1>
+  <p id="about">Walk through a snowy amusement park, alone or with friends.</p>
+  <button id="play">Play</button>
+  <div id="bar"><i></i></div>
+  <p id="says"></p>
+  <small id="hint">Best on a computer with Chrome, Edge or Firefox and a mouse.</small>
+</div></div>
+<script>
+// Unity draws only as long as the page is in sight. In a room the others would lose whoever looks into another tab, so a small clock goes on meanwhile.
+(() => {
+  const real = window.requestAnimationFrame.bind(window), waiting = new Map(); let next = 1;
+  const run = (id, t) => { const f = waiting.get(id); if (f) { waiting.delete(id); f(t); } };
+  window.requestAnimationFrame = f => { const id = next++; waiting.set(id, f); real(t => run(id, t)); return id; };
+  window.cancelAnimationFrame = id => { waiting.delete(id); };
+  const clock = new Worker(URL.createObjectURL(new Blob(['setInterval(() => postMessage(0), 66)'], { type: 'text/javascript' })));
+  clock.onmessage = () => { if (document.hidden) for (const id of [...waiting.keys()]) run(id, performance.now()); };
+})();
+
+// For about a second after Esc a browser refuses the pointer. That is no mistake of the game, and nobody has to read about it.
+const lock = Element.prototype.requestPointerLock;
+Element.prototype.requestPointerLock = function (...wish) { const p = lock.apply(this, wish); if (p && p.catch) p.catch(() => { }); return p; };
+
+const $ = id => document.getElementById(id), says = words => { $('says').textContent = words; }, MB = n => Math.round(n / 1048576);
+let list;
+const ready = fetch('parts.json', { cache: 'no-cache' }).then(r => r.json()).then(l => {
+  list = l; const size = l.files.reduce((n, f) => n + f.packed, 0);
+  $('play').textContent = location.hash.length > 1 ? 'Join your friend' : 'Play';
+  says(`About ${MB(size)} MB, only the first time.`);
+}).catch(() => says('The game could not be found. Is the internet there?'));
+
+if (/iPhone|iPad|iPod|Android/i.test(navigator.userAgent)) $('hint').textContent = 'This version is made for computers. It may be too much for a phone: on Android the app is better.';
+
+// Every file came in pieces, because the host takes no large ones. They are kept in the browser, so that the second visit starts at once.
+async function fetchAll() {
+  let store = null;
+  try {
+    const name = 'winterpark-' + list.version;
+    for (const old of await caches.keys()) if (old.startsWith('winterpark-') && old !== name) await caches.delete(old);
+    store = await caches.open(name);
+  } catch { }                                                  // a private window may refuse, then it comes from the internet each time
+  const all = list.files.flatMap(f => f.parts), whole = list.files.reduce((n, f) => n + f.packed, 0), got = new Map(); let done = 0, at = 0;
+  const show = () => { $('bar').firstElementChild.style.width = 100 * done / whole + '%'; says(`Loading … ${MB(done)} of ${MB(whole)} MB`); };
+  const one = async part => {
+    for (let attempt = 1; ; attempt++) {
+      let mine = 0;
+      try {
+        const kept = store && await store.match(part);
+        const answer = kept || await fetch(part);
+        if (!answer.ok) throw new Error(answer.status);
+        const pieces = [], from = answer.body.getReader();
+        for (let r; !(r = await from.read()).done;) { pieces.push(r.value); mine += r.value.length; done += r.value.length; show(); }
+        const blob = new Blob(pieces); got.set(part, blob);
+        if (store && !kept) store.put(part, new Response(blob)).catch(() => { });
+        return;
+      } catch (e) { done -= mine; if (attempt === 4) throw e; await new Promise(r => setTimeout(r, 1500 * attempt)); }
+    }
+  };
+  await Promise.all([1, 2, 3, 4].map(async () => { while (at < all.length) await one(all[at++]); }));
+  says('Unpacking …');
+  const urls = {};
+  for (const f of list.files) {
+    const open = await new Response(new Blob(f.parts.map(p => got.get(p))).stream().pipeThrough(new DecompressionStream('gzip'))).blob();
+    if (open.size !== f.size) throw new Error('A file is not complete.');
+    f.parts.forEach(p => got.delete(p));
+    urls[f.name] = URL.createObjectURL(new Blob([open], { type: f.type }));
+  }
+  return urls;
+}
+
+async function start() {
+  $('play').style.display = 'none'; $('bar').style.display = 'block';
+  await ready;
+  try {
+    const urls = await fetchAll();
+    await new Promise((yes, no) => { const s = document.createElement('script'); s.src = urls.loader; s.onload = yes; s.onerror = no; document.body.appendChild(s); });
+    says('Opening the park …');
+    const here = ['localhost', '127.0.0.1'].includes(location.hostname), wish = new URLSearchParams(location.search).get('args');
+    const canvas = $('unity-canvas');
+    canvas.addEventListener('webglcontextlost', () => { document.body.appendChild($('cover')); $('cover').style.cssText = ''; says('The graphics card had to stop. Please load the page again, and choose Low graphics in the settings.'); });
+    // More points than about 1080 lines cost much and show little
+    const sharp = Math.min(window.devicePixelRatio || 1, Math.max(1, 1080 / window.innerHeight));
+    window.game = await createUnityInstance(canvas, {
+      arguments: here && wish ? wish.split(' ') : [],         // trials on the own computer only
+      dataUrl: urls.data, frameworkUrl: urls.framework, codeUrl: urls.code, streamingAssetsUrl: 'StreamingAssets',
+      companyName: 'DefaultCompany', productName: 'Winterpark', productVersion: list.version, devicePixelRatio: sharp, autoSyncPersistentDataPath: true,
+      fullscreenElementID: 'stage', errorHandler: (words, where, line) => { console.error(words, where, line); return true; }, showBanner: (words, kind) => { console[kind === 'error' ? 'error' : 'warn'](words); if (kind === 'error') says(words); }
+    }, p => { $('bar').firstElementChild.style.width = 100 * p + '%'; });
+    Object.values(urls).forEach(u => URL.revokeObjectURL(u));
+    window.addEventListener('pagehide', () => { try { window.game.Quit(); } catch { } });         // loading the page again would otherwise need the memory twice for a while
+    $('cover').style.opacity = 0; setTimeout(() => $('cover').remove(), 900); canvas.focus();
+  } catch (e) {
+    console.error(e); $('bar').style.display = 'none'; $('play').style.display = ''; $('play').textContent = 'Try again';
+    says('It did not work: ' + (e && e.message || e) + '. Close other tabs and try again.');
+  }
+}
+$('play').onclick = start;
+if (new URLSearchParams(location.search).has('args')) start();
+</script>
+</body>
+</html>
